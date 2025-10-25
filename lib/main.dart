@@ -49,41 +49,54 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _inputCode = "";
+  String inputCode = "";
+   bool isKioskMode = true;
 
   void _onKeyInput(String value) {
-    _inputCode += value;
-    if (_inputCode.length > 5) {
-      _inputCode = _inputCode.substring(_inputCode.length - 5);
+    inputCode += value;
+    if (inputCode.length > 5) {
+      inputCode = inputCode.substring(inputCode.length - 5);
     }
 
-    if (_inputCode == "12345") {
+    if (inputCode == "12345") {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const AdminPage()),
+        MaterialPageRoute(builder: (_) => AdminPage(
+          onDisableKiosk: () {
+              setState(() {
+                isKioskMode = false; // Allow back button
+              });
+            },
+        )),
       );
-      _inputCode = "";
+      inputCode = "";
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return RawKeyboardListener(
+    return KeyboardListener(
       autofocus: true,
       focusNode: FocusNode(),
-      onKey: (event) {
-        if (event is RawKeyDownEvent) {
+      onKeyEvent: (event) {
+        if (event is KeyDownEvent) {
           final key = event.logicalKey.keyLabel;
           if (key.isNotEmpty && int.tryParse(key) != null) {
             _onKeyInput(key);
           }
         }
       },
-      child: Scaffold(
-        body: const Center(
-          child: Text(
-            "This is Home Screen\n(Kiosk Mode Enabled)",
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 20),
+      child: WillPopScope(
+        onWillPop: () async {
+          // Disable back button when kiosk mode is enabled
+          return !isKioskMode;
+        },
+        child: Scaffold(
+          body: const Center(
+            child: Text(
+              "This is Home Screen\n(Kiosk Mode Enabled)",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20),
+            ),
           ),
         ),
       ),
@@ -92,7 +105,8 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class AdminPage extends StatelessWidget {
-  const AdminPage({super.key});
+  const AdminPage({super.key, this.onDisableKiosk});
+  final VoidCallback? onDisableKiosk;
 
   @override
   Widget build(BuildContext context) {
@@ -102,6 +116,7 @@ class AdminPage extends StatelessWidget {
         child: ElevatedButton(
           onPressed: () async {
             await disableKioskMode();
+            if (onDisableKiosk != null) onDisableKiosk!();
             Navigator.pop(context);
           },
           child: const Text("Disable Kiosk Mode"),
