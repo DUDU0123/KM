@@ -4,28 +4,49 @@ import 'package:kiosk_mode/kiosk_mode.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
   // Force landscape orientation
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
-  await enableKioskMode(); // enable at app start
+
+  // Hide system UI
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+  // Enable kiosk mode at app start
+  await enableKioskMode();
+
+  // Request battery optimization exemption
+  await requestBatteryOptimization();
+
   runApp(const RootWidgetPage());
 }
 
 Future<void> enableKioskMode() async {
   try {
     await startKioskMode();
+    debugPrint("✅ Kiosk mode enabled successfully");
   } catch (e) {
-    debugPrint("Error enabling kiosk mode: $e");
+    debugPrint("❌ Error enabling kiosk mode: $e");
   }
 }
 
 Future<void> disableKioskMode() async {
   try {
     await stopKioskMode();
+    debugPrint("✅ Kiosk mode disabled successfully");
   } catch (e) {
-    debugPrint("Error disabling kiosk mode: $e");
+    debugPrint("❌ Error disabling kiosk mode: $e");
+  }
+}
+
+Future<void> requestBatteryOptimization() async {
+  try {
+    const platform = MethodChannel('com.example.kiosk/battery');
+    await platform.invokeMethod('requestBatteryOptimization');
+  } catch (e) {
+    debugPrint("⚠️ Error requesting battery optimization: $e");
   }
 }
 
@@ -34,9 +55,13 @@ class RootWidgetPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: HomeScreen(),
+      home: const HomeScreen(),
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+        useMaterial3: true,
+      ),
     );
   }
 }
@@ -48,78 +73,83 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  String inputCode = "";
-   bool isKioskMode = true;
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  bool _isKioskEnabled = true;
 
-  void _onKeyInput(String value) {
-    inputCode += value;
-    if (inputCode.length > 5) {
-      inputCode = inputCode.substring(inputCode.length - 5);
-    }
-
-    if (inputCode == "12345") {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => AdminPage(
-          onDisableKiosk: () {
-              setState(() {
-                isKioskMode = false; // Allow back button
-              });
-            },
-        )),
-      );
-      inputCode = "";
-    }
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _ensureKioskMode();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return KeyboardListener(
-      autofocus: true,
-      focusNode: FocusNode(),
-      onKeyEvent: (event) {
-        if (event is KeyDownEvent) {
-          final key = event.logicalKey.keyLabel;
-          if (key.isNotEmpty && int.tryParse(key) != null) {
-            _onKeyInput(key);
-          }
-        }
-      },
-      child: WillPopScope(
-        onWillPop: () async {
-          // Disable back button when kiosk mode is enabled
-          return !isKioskMode;
-        },
-        child: Scaffold(
-          body: const Center(
-            child: Text(
-              "This is Home Screen\n(Kiosk Mode Enabled)",
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20),
-            ),
-          ),
-        ),
-      ),
-    );
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
-}
 
-class AdminPage extends StatelessWidget {
-  const AdminPage({super.key, this.onDisableKiosk});
-  final VoidCallback? onDisableKiosk;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _ensureKioskMode();
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+  }
+
+  Future<void> _ensureKioskMode() async {
+    if (_isKioskEnabled) {
+      await enableKioskMode();
+    }
+  }
+
+  Future<void> _toggleKioskMode() async {
+    if (_isKioskEnabled) {
+      await disableKioskMode();
+      setState(() => _isKioskEnabled = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Kiosk mode disabled')),
+        );
+      }
+    } else {
+      await enableKioskMode();
+      setState(() => _isKioskEnabled = true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Kiosk mode enabled')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Admin Page"), automaticallyImplyLeading: false,),
+      appBar: AppBar(
+        title: const Text('Kiosk Mode App'),
+        backgroundColor: Colors.blue,
+      ),
       body: Center(
-        child: ElevatedButton(
-          onPressed: () async {
-            await disableKioskMode();
-            if (onDisableKiosk != null) onDisableKiosk!();
-            Navigator.pop(context);
-          },
-          child: const Text("Disable Kiosk Mode"),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              _isKioskEnabled ? Icons.lock : Icons.lock_open,
+              size: 100,
+              color: _isKioskEnabled ? Colors.green : Colors.red,
+            ),
+            const SizedBox(height: 30),
+            Text(
+              _isKioskEnabled ? 'Kiosk Mode: ACTIVE' : 'Kiosk Mode: INACTIVE',
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 50),
+            ElevatedButton(
+              onPressed: _toggleKioskMode,
+              child: Text(_isKioskEnabled ? 'Disable Kiosk Mode' : 'Enable Kiosk Mode'),
+            ),
+          ],
         ),
       ),
     );
